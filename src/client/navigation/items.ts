@@ -1,15 +1,18 @@
 import {
-  Bookmark,
-  Bot,
-  ClipboardCheck,
-  Globe,
-  LayoutDashboard,
-  Link2,
-  MessageSquare,
-  Search,
-  Sparkles,
-  TrendingUp,
-} from "lucide-react";
+  BookmarkSimpleIcon,
+  TerminalWindowIcon,
+  BrainIcon,
+  ChartLineIcon,
+  ClipboardTextIcon,
+  FileTextIcon,
+  GlobeIcon,
+  SquaresFourIcon,
+  LinkIcon,
+  MapPinIcon,
+  ChatCenteredIcon,
+  MagnifyingGlassIcon,
+  TrendUpIcon,
+} from "@phosphor-icons/react";
 import { linkOptions } from "@tanstack/react-router";
 import { GoogleGlyphMuted } from "@/client/features/gsc/GoogleGlyph";
 
@@ -17,7 +20,7 @@ const projectNavItems = [
   {
     to: "/p/$projectId" as const,
     label: "Dashboard",
-    icon: LayoutDashboard,
+    icon: SquaresFourIcon,
     // Without exact matching, the index path is a prefix of every project
     // route and the Dashboard item would render active everywhere.
     activeOptions: { exact: true, includeSearch: false },
@@ -25,17 +28,22 @@ const projectNavItems = [
   {
     to: "/p/$projectId/keywords" as const,
     label: "Keyword Research",
-    icon: Search,
+    icon: MagnifyingGlassIcon,
   },
   {
     to: "/p/$projectId/saved" as const,
     label: "Saved Keywords",
-    icon: Bookmark,
+    icon: BookmarkSimpleIcon,
   },
   {
     to: "/p/$projectId/rank-tracking" as const,
     label: "Rank Tracking",
-    icon: TrendingUp,
+    icon: TrendUpIcon,
+  },
+  {
+    to: "/p/$projectId/local-seo" as const,
+    label: "Local SEO",
+    icon: MapPinIcon,
   },
   {
     to: "/p/$projectId/search-performance" as const,
@@ -45,39 +53,58 @@ const projectNavItems = [
   {
     to: "/p/$projectId/domain" as const,
     label: "Domain Overview",
-    icon: Globe,
+    icon: GlobeIcon,
   },
   {
     to: "/p/$projectId/backlinks" as const,
     label: "Backlinks",
-    icon: Link2,
+    icon: LinkIcon,
   },
   {
     to: "/p/$projectId/audit" as const,
     label: "Site Audit",
-    icon: ClipboardCheck,
+    icon: ClipboardTextIcon,
   },
   {
-    to: "/p/$projectId/brand-lookup" as const,
-    label: "Brand Lookup",
-    icon: Sparkles,
+    to: "/p/$projectId/ai-visibility" as const,
+    label: "Prompt Tracking",
+    icon: ChartLineIcon,
+    activeOptions: { exact: true, includeSearch: false },
+  },
+  {
+    to: "/p/$projectId/ai-visibility/research" as const,
+    label: "Prompt Research",
+    icon: MagnifyingGlassIcon,
   },
   {
     to: "/p/$projectId/prompt-explorer" as const,
     label: "Prompt Explorer",
-    icon: MessageSquare,
+    icon: ChatCenteredIcon,
+  },
+  {
+    to: "/p/$projectId/reports" as const,
+    label: "Reports",
+    icon: FileTextIcon,
+  },
+  {
+    to: "/p/$projectId/context" as const,
+    label: "Context",
+    icon: BrainIcon,
   },
 ] as const;
 
+// Project-independent. Rendered inside the project "AI Tools" group when a project
+// is selected, and on its own (connectNavGroup) when none is.
 const aiNavItem = linkOptions({
   to: "/ai" as const,
-  label: "AI & MCP",
-  icon: Bot,
+  label: "Agent setup",
+  icon: TerminalWindowIcon,
 });
 
-// Always-visible sidebar group (not project-scoped, unlike the groups below).
+// Shown only when no project is selected; with a project, Agent setup lives in
+// the "AI Tools" group below.
 export const connectNavGroup = {
-  label: "Connect",
+  label: "AI Tools",
   items: [aiNavItem],
 };
 
@@ -109,8 +136,14 @@ export function getProjectNavGroups(projectId: string) {
         byPath("/p/$projectId/keywords"),
         byPath("/p/$projectId/domain"),
         byPath("/p/$projectId/backlinks"),
-        byPath("/p/$projectId/brand-lookup"),
+      ],
+    },
+    {
+      label: "AI Visibility",
+      items: [
+        byPath("/p/$projectId/ai-visibility/research"),
         byPath("/p/$projectId/prompt-explorer"),
+        byPath("/p/$projectId/ai-visibility"),
       ],
     },
     {
@@ -118,8 +151,17 @@ export function getProjectNavGroups(projectId: string) {
       items: [
         byPath("/p/$projectId/search-performance"),
         byPath("/p/$projectId/rank-tracking"),
+        byPath("/p/$projectId/local-seo"),
         byPath("/p/$projectId/saved"),
         byPath("/p/$projectId/audit"),
+      ],
+    },
+    {
+      label: "AI Tools",
+      items: [
+        byPath("/p/$projectId/reports"),
+        byPath("/p/$projectId/context"),
+        aiNavItem,
       ],
     },
   ];

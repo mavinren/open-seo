@@ -1,60 +1,79 @@
+import { ConfigurationError, createGatewayFetch } from "@every-app/sdk/server";
 import {
   createOpenRouter,
   type LanguageModelV3,
 } from "@openrouter/ai-sdk-provider";
+import { z } from "zod";
+import { gatewayCallFor } from "@/server/lib/gateway-attribution";
 import {
   getOptionalEnvValue,
-  getRequiredEnvValue,
+  isEveryAppServerAuthMode,
+  getWorkersEnv,
+  isHostedServerAuthMode,
 } from "@/server/lib/runtime-env";
 
-// OpenRouter model slug used for the in-app chat agents (onboarding + SAM).
-// Override with OPENROUTER_MODEL to swap models without a code change.
-const DEFAULT_CHAT_AGENT_MODEL = "minimax/minimax-m3";
+// The gateway holds the key. Its binding handles this URL without resolving
+// the placeholder host.
+const GATEWAY_BASE_URL =
+  "https://every-app-gateway.invalid/api/ai/openrouter/api/v1";
 
-/**
- * Returns the AI SDK LanguageModel for the chat agents. `usage: { include: true }`
- * turns on OpenRouter usage accounting so each response carries its real USD
- * cost (providerMetadata.openrouter.usage.cost) — which we meter against the
- * shared usage-credit pool. `provider.order` prefers Together, then Atlas
- * Cloud (fp8); `zdr: true` restricts routing to Zero-Data-Retention endpoints
- * (prompts are never retained), which is the actual constraint — it excludes
- * MiniMax first-party without a hand-maintained allowlist. The account also
- * enforces this ("Non-frontier requires ZDR" data policy); the request-level
- * flag is belt-and-braces so the constraint survives a dashboard change.
- * Fallbacks stay on within the ZDR set because pinning providers caused a
- * prod outage (Jul 2026: Together upstream-rate-limited m3 and every chat
- * turn 429'd); as of Jul 2026 the ZDR set for m3 is Together/AtlasCloud/
- * Novita/Parasail at the same price plus Morph at 2x output as a last resort.
- *
- * `reasoning` turns on OpenRouter's reasoning-token channel so the model's
- * chain-of-thought comes back as a separate reasoning stream instead of
- * leaking into the visible answer text (MiniMax M3 otherwise dumps its
- * `<think>` trace inline). `effort: "medium"` is OpenRouter's default —
- * stated explicitly only because the SDK type requires one once the channel
- * is configured.
- */
-export async function getChatAgentModel(): Promise<LanguageModelV3> {
-  const apiKey = await getRequiredEnvValue("OPENROUTER_API_KEY");
-  const modelId = await getOptionalEnvValue("OPENROUTER_MODEL");
-  return buildChatAgentModel(apiKey, modelId);
+export async function getOpenRouterProvider() {
+  if (await isEveryAppServerAuthMode()) {
+    try {
+      return createOpenRouter({
+        apiKey: "gateway-managed",
+        baseURL: GATEWAY_BASE_URL,
+        fetch: createGatewayFetch({
+          env: (await getWorkersEnv()) ?? {},
+          for: gatewayCallFor(),
+        }),
+      });
+    } catch (error) {
+      // A missing binding is a setup issue. Attribution errors must surface.
+      if (error instanceof ConfigurationError) return null;
+      throw error;
+    }
+  }
+  const apiKey = await getOptionalEnvValue("OPENROUTER_API_KEY");
+  if (!apiKey) return null;
+  return createOpenRouter({
+    apiKey,
+    baseURL: await getOptionalEnvValue("OPENROUTER_BASE_URL"),
+  });
 }
 
-/**
- * Synchronous variant for callers that already hold the env values. Think's
- * `getModel()` hook is sync and runs on every turn, so the SAM agent reads the
- * key/model from its DO env and builds the model here.
- */
-export function buildChatAgentModel(
-  apiKey: string,
-  modelId?: string,
-): LanguageModelV3 {
-  return createOpenRouter({ apiKey })(modelId ?? DEFAULT_CHAT_AGENT_MODEL, {
+export async function getResearchModel(
+  reasoningEffort: "high" | "low",
+): Promise<LanguageModelV3> {
+  const openrouter = await getOpenRouterProvider();
+  if (!openrouter) {
+    throw new Error(
+      "Missing required environment variable: OPENROUTER_API_KEY",
+    );
+  }
+  const model =
+    (await getOptionalEnvValue("OPENROUTER_MODEL")) ?? "openai/gpt-5.6-luna";
+  // Include usage so hosted billing can settle the actual cost of each response.
+  return openrouter(model, {
     usage: { include: true },
-    reasoning: { effort: "medium" },
-    provider: {
-      order: ["together", "atlas-cloud/fp8"],
-      zdr: true,
-      allow_fallbacks: true,
-    },
+    extraBody: { reasoning: { effort: reasoningEffort } },
   });
+}
+
+const openRouterUsageSchema = z.object({
+  openrouter: z.object({ usage: z.object({ cost: z.number() }) }),
+});
+
+/**
+ * The cost hosted billing settles, so hosted fails closed when it is missing.
+ * Off hosted nothing is billed, and a self-host's own OPENROUTER_BASE_URL
+ * provider may report no cost at all.
+ */
+export async function requireOpenRouterCostUsd(
+  providerMetadata: unknown,
+): Promise<number> {
+  const parsed = openRouterUsageSchema.safeParse(providerMetadata);
+  if (parsed.success) return parsed.data.openrouter.usage.cost;
+  if (await isHostedServerAuthMode()) throw parsed.error;
+  return 0;
 }
